@@ -1,292 +1,83 @@
-# Enterprise-Data-Warehouse-Analytics-Using-CRM-ERP-Systems
+# From CRM orders to a Power BI sales report
 
-# 📊 Data Warehouse & Power BI Project: End-to-End Analytics Pipeline (Bronze → Gold)
+**SQL Server · T-SQL · Power BI**  
+[Run the example](#run-the-example) · [Star schema](Documentation/Star_Schema.png) · [Data flow](Documentation/Data_Flow.png) · [SQL checks](.github/workflows/warehouse.yml)
 
----
+How many shoppers came back? The answer depends on what counts as a return. This warehouse joins six CRM and ERP extracts, builds a sales model and computes two measures side by side. The small example below lets you trace each result to the individual orders.
 
-## 🧾 Description:
-This project implements a full-scale data warehouse solution by integrating raw data from **CRM** and **ERP** systems, transforming it through a multi-layered architecture (**Bronze → Silver → Gold**) in Microsoft SQL Server, and ultimately visualizing the curated Gold Layer in **Power BI** for business insights. It follows a **Star Schema** modeling approach and delivers powerful KPIs and analytics on customer behavior, product performance, and sales trends.
+![Power BI overview showing the original sales and customer cards](PowerBI/KPI_Cards.png)
 
-## Key Responsibilities
-- Designed and implemented a three-layer data warehouse architecture (Bronze, Silver, Gold).
-- Conducted requirement analysis to understand business needs.
-- Developed data ingestion, cleansing, and transformation processes.
-- Created a star schema for the Gold layer to optimize analytics.
-- Documented data flows, architecture, and star schema design.
-- Built Power BI dashboards for business intelligence and visualization.
+*Original dashboard, shown for context. The six synthetic CSVs in this repository produce the worked example below.*
 
-## Technical Skills
-- Data Warehouse Architecture
-- ETL Processes
-- Data Modeling (Star Schema)
-- Data Cleansing and Transformation
-- Batch Processing
-- Power BI Desktop
-- DAX (Data Analysis Expressions)
-- SQL Server
-- Documentation (Draw.io, Notion)
+## Follow one order through the warehouse
 
-## Planning in Notion
-![Steps for making the Warehouse](https://raw.githubusercontent.com/vj0212/Enterprise-Data-Warehouse-Analytics-Using-CRM-ERP-Systems/59deae75b5050c0762230a724f6343bfa1fdbd94/Planning/Screenshot%202025-07-05%20171912.png)
-![Data Warehouse Project Planning in Notion](https://raw.githubusercontent.com/vj0212/Enterprise-Data-Warehouse-Analytics-Using-CRM-ERP-Systems/b7e083bfd7c2dee09e4602684ad57432aba1165c/Planning/Screenshot%202025-07-05%20171948.png)
+[Order A](demo/source_crm/sales_details.csv) has two lines worth 40 and 10. It contributes 50 in revenue and **one** order. Order B has a missing sale recorded as zero. The cleaning rule recovers 20 from one unit at 20. Both orders belong to the same shopper.
 
+| Layer | What one row represents | Key decisions |
+| --- | --- | --- |
+| [Bronze](Bronze_Layer/SQLQuery2.sql) | An input record in one of six typed tables | Use a server-readable folder. Reload all six tables in one transaction. |
+| [Silver](Silver_Layer/Silver_Level_Stored_Procedure.sql) | A cleaned customer, product version, sales line or ERP attribute record | Keep the latest CRM customer, normalize ERP keys, derive product end dates and convert integer dates. |
+| [Gold](Gold_Layer/GoldLayer2.sql) | A sales line joined to one customer and one current product | Validate the join before aggregating. The same order number may appear on several lines. |
+| [Customer report](Gold_Layer/Complex_Query.sql) | A customer with a dated sale | Count distinct orders, sum spending, measure month boundaries and assign a segment. |
+| [Sales KPIs](Gold_Layer/KPIs.sql) | One summary of the loaded data | Aggregate lines by order before averaging. Calculate customer measures from the customer report. |
 
-## Project Workflow
+[Architecture diagram](Documentation/Warehouse_Architecture.png) · [Planning notes](Planning/) · [Customer dimension](Gold_Layer/Gold_Layer.sql)
 
-The attached project management board outlines the workflow in Notion, with tasks grouped into epics , as shown in above images:
----
+## Run the example
 
-## Data Architecture and Flow
+Use Windows PowerShell with SQL Server Express LocalDB 2019 or later and the ODBC `sqlcmd` utility on PATH. From the repository root, use a fresh LocalDB instance and a checkout path without apostrophes. The commands use your Windows account. Power BI and the original extracts are optional.
 
-The attached diagrams provide visual context:
-- **High-Level Architecture (Image 3)**: Data flows from CRM and ERP `.csv` files to:
-  - **Bronze Layer**: Raw data tables, batch-loaded with no transformation.
-  - **Silver Layer**: Cleansed tables with transformations (e.g., standardization, deduplication).
-  - **Gold Layer**: Views forming a star schema, integrating and aggregating data for BI, reporting, SQL queries, and machine learning.
-- **Star Schema (Image 2)**: Defines Gold layer tables:
-  - `gold.dim_customers`: Customer dimension with `Customer_Key`.
-  - `gold.dim_products`: Product dimension with `Product_Key`.
-  - `gold.fact_sales`: Sales fact table linked via `Customer_Key` and `Product_Key`.
-- **Data Flow Diagram (Image 4)**: Maps specific tables from CRM and ERP to Bronze, Silver, and Gold layers.
+```powershell
+sqllocaldb create ProjectDemo -s
+$source = (Resolve-Path .\demo).Path
+sqlcmd -S "(localdb)\ProjectDemo" -E -b -i demo.sql -v "DataRoot=$source"
+```
 
----
+[demo.sql](demo.sql) creates `DataWarehouse`, loads the [six files](demo/), builds the views and runs [assertions](demo/check.sql). It stops if the database already exists. Look for `Warehouse example passed.` To repeat just the checks on the same instance, use `sqlcmd -S "(localdb)\ProjectDemo" -E -b -i demo/check.sql`.
 
-## Detailed Breakdown of SQL Scripts
+### What to expect
 
-The SQL scripts are executed in the following order to implement the ETL process:
+| Metric | Expected | Calculation |
+| --- | ---: | --- |
+| Sales lines / orders | 6 / 5 | Order A occupies two lines |
+| Revenue | 120.00 | 50 + 20 + 10 + 20 + 20 |
+| Average order value | 24.00 | 120 divided by 5 distinct orders |
+| Purchasing customers | 3 | C01, C02 and C03 |
+| Repeat buyers | 2 of 3 (66.667%) | C01 and C02 placed at least two orders |
+| Purchase span over one month | 1 of 3 (33.333%) | Only C01 crossed at least two calendar month boundaries |
 
-### 1. Bronze Layer Setup and Data Ingestion
-Raw data is ingested into the Bronze layer from CRM and ERP sources.
+C02 ordered twice in April. That shopper counts as a repeat buyer and has a month span of zero. For cohort retention, choose an acquisition period and a follow-up window, then restrict the denominator to customers with enough observation time.
 
-- **SQLQuery1.sql**
-  - **Purpose**: Creates Bronze layer tables.
-  - **Actions**:
-    - Creates the `bronze` schema.
-    - Defines six tables: `crm_cust_info`, `crm_prd_info`, `crm_sales_details`, `erp_loc_a101`, `erp_cust_az12`, `erp_px_cat_g1v2`.
-  - **Diagram Reference**: Matches Bronze layer tables in the data flow diagram.
+```sql
+SELECT Customer_Number, Total_Orders, Total_Sales, Lifespan_As_Customers_In_Months
+FROM gold.Customers_Report
+ORDER BY Customer_Number;
 
-- **SQLQuery2.sql**
-  - **Purpose**: Defines the `bronze.load_bronze` stored procedure to load raw data.
-  - **Actions**:
-    - Uses `BULK INSERT` to load `.csv` files into Bronze tables.
-    - Truncates tables before loading.
-    - Skips headers (`FIRSTROW = 2`), uses `FIELDTERMINATOR = ','`, and applies `TABLOCK`.
-    - Logs process with `PRINT` statements and checks row counts with `SELECT COUNT(*)`.
-    - Includes `TRY...CATCH` error handling.
-  - **Diagram Reference**: Represents the Sources → Bronze flow.
+SELECT * FROM gold.sales_kpis;
+```
 
-- **SQLQuery3.sql**
-  - **Purpose**: Executes the `bronze.load_bronze` procedure.
-  - **Actions**: Triggers data loading into Bronze tables.
+## Reading the original dashboard
 
-### 2. Silver Layer Setup and Transformation
-Data is cleansed and transformed from Bronze to Silver.
+The [customer dashboard](PowerBI/Customer_Segmentation_and_Trends.png) and [product dashboard](PowerBI/Products_Info.png) show the earlier Power BI analysis. The original extracts and Power BI workbook are absent from this repository. The following values are transcribed from the cards, so the SQL demo cannot independently verify them.
 
-- **SQLQuery4.sql**
-  - **Purpose**: Creates Silver layer tables.
-  - **Actions**:
-    - Creates the `silver` schema.
-    - Defines six tables mirroring Bronze, adding `dwh_create_date` (`DATETIME2`, default `GETDATE()`).
-  - **Diagram Reference**: Matches Silver layer tables in the data flow diagram.
+- The customer card reads **18.484K**, or 18,484 customer keys. Check the visual's aggregation before treating it as a distinct count.
+- The **7K** returning-customer card is rounded. Its measure counts distinct customer keys with `Lifespan_As_Customers_In_Months > 1`. An exact retention percentage cannot be inferred from these two cards.
+- The revenue and average order cards display **₹29.356M** and **₹486.05**. The SQL example computes order value explicitly from line amounts.
+- In the customer view, **New** means fewer than 12 month boundaries between purchases. At 12 or more, total sales above 5,000 qualify as **VIP** and the remaining customers are **Regular**.
 
-- **Silver_Layer.sql**
-  - **Purpose**: Creates `silver.crm_prd_info`.
-  - **Actions**: Defines columns (`prd_id`, `prd_key`, etc.) with `dwh_create_date`.
+## Running with your own extracts
 
-- **Silver_Layer2.sql**
-  - **Purpose**: Creates `silver.crm_sales_details`.
-  - **Actions**: Defines columns (`sls_ord_num`, `sls_prd_key`, etc.) with `dwh_create_date`.
+Use a separate, empty instance. Match the [demo layouts](demo/) including column order, UTF-8 encoding, a header and LF line endings. SQL Server needs read access to the files. Use trusted paths only. Keep private exports outside version control.
 
-- **Silver_Layer3.sql**
-  - **Purpose**: Creates `silver.erp_loc_a101`.
-  - **Actions**: Defines columns (`cid`, `cntry`, `dwh_create_date`).
+1. Run [setup.sql](setup.sql) once using `sqlcmd -b` from the repository root.
+2. Run [Bronze_Layer/SQLQuery3.sql](Bronze_Layer/SQLQuery3.sql) against that instance with `-v "DataRoot=$source"` set to the absolute folder containing `source_crm` and `source_erp`.
+3. Execute `EXEC silver.load_silver` in `DataWarehouse`. Both loaders replace their own layer in full, each in a separate transaction.
+4. Run [verify.sql](verify.sql) with `sqlcmd -b`. It checks join cardinality, missing facts and keys, order ownership and agreement between customer and fact sales. Inspect `gold.sales_kpis` before connecting Power BI.
 
-- **Silver_Layer4.sql**
-  - **Purpose**: Creates `silver.erp_cust_az12` and `silver.erp_px_cat_g1v2`.
-  - **Actions**:
-    - `erp_cust_az12`: Columns (`cid`, `bdate`, `gen`, `dwh_create_date`).
-    - `erp_px_cat_g1v2`: Columns (`id`, `cat`, `subcat`, `maintenance`, `dwh_create_date`).
+Use the entry scripts above. The other layer scripts include exploratory queries and manual refresh steps. [Data_Analytics.sql](Gold_Layer/Data_Analytics.sql) is an independent import of prebuilt Gold extracts with a different schema.
 
-- **Check&Fix.sql**
-  - **Purpose**: Corrects column names in `silver.crm_cust_info`.
-  - **Actions**:
-    - Inspects `bronze.crm_cust_info` columns.
-    - Renames `cst_furstname` to `cst_firstname`, `cst_material_status` to `cst_marital_status`.
-    - Verifies changes.
+### Modeling limits
 
-- **Data_Cleansing.sql**
-  - **Purpose**: Cleanses `crm_cust_info` data and loads it into Silver.
-  - **Actions**:
-    - Checks duplicates and NULLs in `bronze.crm_cust_info`.
-    - Trims `cst_firstname` and `cst_lastname`.
-    - Maps `cst_marital_status` (M/S → Married/Single) and `cst_gndr` (F/M → Female/Male).
-    - Deduplicates using `ROW_NUMBER()` by `cst_create_date`.
-    - Verifies cleansing in `silver.crm_cust_info`.
-  - **Diagram Reference**: Bronze → Silver transformation for `crm_cust_info`.
-
-- **Silver_Level_Stored_Procedure.sql**
-  - **Purpose**: Defines `silver.load_silver` to transform and load data.
-  - **Actions**:
-    - Truncates and loads data into Silver tables:
-      - `crm_prd_info`: Converts dates to `DATETIME`.
-      - `crm_sales_details`: Converts dates to `DATE`.
-      - `erp_loc_a101`: Standardizes `cntry` (e.g., US → United States).
-      - `erp_cust_az12`: Standardizes `gen`, deduplicates by `bdate`.
-      - `erp_px_cat_g1v2`: Trims strings, deduplicates by `maintenance`.
-    - Includes logging and `TRY...CATCH`.
-  - **Diagram Reference**: Bronze → Silver transformation for all tables.
-
-- **Running_StoredProcedure.sql**
-  - **Purpose**: Executes `silver.load_silver`.
-  - **Actions**: Triggers Bronze-to-Silver transformation.
-
-### 3. Gold Layer Setup and Dimensional Modeling
-Data is modeled into a star schema for analytics.
-
-- **Data_Analytics.sql**
-  - **Purpose**: Sets up the Gold layer database and tables.
-  - **Actions**:
-    - Creates `DataWarehouseAnalytics` database and `gold` schema.
-    - Defines tables: `dim_customers`, `dim_products`, `fact_sales`.
-    - Loads data via `BULK INSERT` from `.csv` files (optional/alternative approach).
-  - **Diagram Reference**: Initializes Gold layer tables.
-
-- **Gold_Layer.sql**
-  - **Purpose**: Creates the `gold.dim_customers` view.
-  - **Actions**:
-    - Integrates `silver.crm_cust_info`, `erp_cust_az12`, `erp_loc_a101`.
-    - Generates `Customer_Key` with `ROW_NUMBER()`.
-    - Maps gender and handles NULLs.
-  - **Diagram Reference**: Silver → Gold flow to `dim_customers`.
-
-- **GoldLayer2.sql**
-  - **Purpose**: Creates `gold.dim_products` and `gold.fact_sales` views.
-  - **Actions**:
-    - `dim_products`: Integrates `silver.crm_prd_info` and `erp_px_cat_g1v2`, filters active products.
-    - `fact_sales`: Links `silver.crm_sales_details` with dimensions via keys.
-  - **Diagram Reference**: Silver → Gold flow to `dim_products` and `fact_sales`.
-
-### 4. Data Analysis and Reporting
-Analytical queries are performed on the Gold layer.
-
-- **Complex_Query.sql**
-  - **Purpose**: Creates `gold.Customers_Report` view.
-  - **Actions**:
-    - Calculates `Customer_Age`, `Total_Sales`, `Lifespan_As_Customers_In_Months`.
-    - Segments customers by age and sales.
-
-- **EDA.sql**
-  - **Purpose**: Performs exploratory data analysis.
-  - **Actions**:
-    - Analyzes `Country`, product categories, sales time spans, and aggregates.
-
-- **EDA2.sql**
-  - **Purpose**: Continues EDA.
-  - **Actions**:
-    - Aggregates customers by `Country`/`Gender`, products by category, top customers, sales by country.
-
-- **Advanced_Data_Analysis.sql**
-  - **Purpose**: Conducts advanced analytics.
-  - **Actions**:
-    - Analyzes sales by period, cumulative metrics, product cost ranges, customer expenditure.
-
----
-
-## Conclusion
-
-The **Data Warehouse Project** implements a robust ETL pipeline, transforming raw CRM and ERP data into a star schema for actionable insights. The process—ingestion (Bronze), cleansing/transformation (Silver), modeling (Gold), and analysis—aligns with the attached diagrams, ensuring data quality and analytical efficiency. All tasks are completed (100% progress), as shown in the project management board.
-
-## 📊 Power BI Dashboard - Analytics from Gold Layer
-
-### 🧰 Tools & Technologies Used
-- **Power BI Desktop**
-- **SQL Server** (source of Gold Layer views)
-- **DAX (Data Analysis Expressions)**
-- **Star Schema** with Dimension & Fact tables
-
-### 🧱 Data Model
-- **Star schema**: `dim_customers`, `dim_products`, `fact_sales`
-- **Snowflake extension**: `Customers_Report` view adds segmentation and behavior insights
-- **Relationships**: Based on surrogate keys (`Customer_Key`, `Product_Key`)
-
-### 📌 Key Metrics 
-```DAX
---(KPI Cards)--
-
-Total Revenue:
-Value: ₹29.356M (29.356 million)
-Metric: Sum of Sales Amount
-Insight: This represents the total revenue generated, indicating a significant sales volume.
-
-Total Customers:
-Value: 18,484K (18.484 million)
-Metric: Count of Customer Key
-Insight: A large customer base, suggesting widespread market reach.
-
-Returning Customers:
-Value: 7K (7,000) (updated based on DAX: CALCULATE(DISTINCTCOUNT('gold Customers_Report'[Customer_Key]), 'gold Customers_Report'[Lifespan_As_Customers_In_Months] > 1))
-Metric: Repeat Customers (defined as customers with a lifespan > 1 month)
-Insight: The 7,000 returning customers (0.0378% of 18.484M) reflect those who have stayed with the business for more than one month, indicating a low retention rate or a large influx of one-time buyers.
-
-Average Price of an Order:
-Value: ₹486.05
-Metric: Average Value of Order
-Insight: The average order value is moderate, suggesting a mix of low and high-value transactions.
-
-## Dashboard Data Analysis
-Customer Segmentation (Donut Chart):
-Segments:
-New: 14,637 (79.15%)
-Regular: 2,215 (11.99%)
-VIP: 1,665 (8.94%)
-Insight: The majority of customers are new (over 79%), with a smaller proportion of regular and VIP customers. This aligns with the low returning customer rate, as the DAX definition of returning customers (lifespan > 1 month) may overlap with Regular and VIP segments.
-
-Revenue by Customer Segment (Bar Chart):
-Segments and Revenue:
-New: ₹11.09M
-VIP: ₹10.76M
-Regular: ₹7.50M
-Insight: Despite fewer VIP and Regular customers, they contribute significantly to revenue, with New customers still leading overall. This suggests higher average spending by non-new segments, potentially including the returning customers.
-
-Total Monthly Sales by Year and Month (Line Chart):
-Data Points (in ₹):
-Jan 2011: 3.4K
-Jul 2011: 103K
-Jan 2012: 6.8K
-Jul 2012: 2.7K
-Jan 2013: 38.9K
-Jul 2013: 46.1K
-Jan 2014: 66.8K
-Jul 2014: 146.8K
-Jan 2015: 2.75M
-Jul 2015: 7.796M
-Insight: Sales show a general upward trend over time, with significant growth from 2014 onwards, peaking in mid-2015. This indicates a period of rapid business expansion or seasonal sales spikes.
-
-Products by Revenue (Bar Chart):
-Top Products by Revenue (in ₹):
-Mountain-200 Black-46: 1.373M
-Mountain-200 Black-42: 1.363M
-Mountain-200 Silver-38: 1.339M
-Mountain-200 Silver-46: 1.301M
-Mountain-200 Black-38: 1.294M
-Mountain-200 Silver-42: 1.257M
-Road-150 Red-48: 1.205M
-Road-150 Red-62: 1.202M
-Road-150 Red-52: 1.080M
-Road-150 Red-56: 1.055M
-Lower Revenue Products (examples):
-Road-250 Red-48: 397K
-Road-250 Red-42: 381K
-Touring-1000 Blue-54: 376K
-Insight: Mountain-200 series products dominate revenue, particularly in Black and Silver variants across different sizes. Road-150 series also performs well, while Touring and Road-250 series contribute less.
-
-🚀 Future Enhancements
-Add churn %, rolling average
-Enable scheduled refreshes
-Apply bookmarks and page navigation
-
-This architecture is designed for:
-
-Business Intelligence: Generate reports and dashboards using data from the Gold layer.
-SQL Queries: Query the Gold layer views for analytical insights.
-Machine Learning: Use Gold layer data for training and inference in ML models.
+- The sample assumes positive sales without discounts or returns. Where quantity and absolute unit price are positive, their product takes precedence over the recorded amount. Revisit that rule before handling refunds or discounts.
+- Each sale uses the latest product attributes. View keys come from `ROW_NUMBER()` and may change across full refreshes. Keep the facts and dimensions in one consistent snapshot.
+- `DATEDIFF(month, ...)` counts calendar boundaries. Monthly spending uses the inclusive month count, including the first month.

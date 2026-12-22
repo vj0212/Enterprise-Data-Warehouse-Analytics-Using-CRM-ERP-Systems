@@ -1,0 +1,30 @@
+name: SQL Server example
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  sql:
+    runs-on: windows-2022
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build a disposable LocalDB warehouse and check the six sample files
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          sqllocaldb create ProjectDemo -s
+          if ($LASTEXITCODE) { throw "LocalDB startup failed" }
+          $source = (Resolve-Path demo).Path
+          sqlcmd -S "(localdb)\ProjectDemo" -E -b -i demo.sql -v "DataRoot=$source"
+          if ($LASTEXITCODE) { throw "Warehouse validation failed" }
+          sqlcmd -S "(localdb)\ProjectDemo" -E -b -d DataWarehouse -Q "EXEC silver.load_silver"
+          if ($LASTEXITCODE) { throw "Refresh failed" }
+          sqlcmd -S "(localdb)\ProjectDemo" -E -b -i demo/check.sql
+          if ($LASTEXITCODE) { throw "Reconciliation failed after refresh" }

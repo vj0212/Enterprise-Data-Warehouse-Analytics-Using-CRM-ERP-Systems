@@ -1,29 +1,11 @@
-/*
-=============================================================
-Create Database and Schemas
-=============================================================
-Script Purpose:
-    This script creates a new database named 'DataWarehouseAnalytics' after checking if it already exists. 
-    If the database exists, it is dropped and recreated. Additionally, this script creates a schema called gold
-	
-WARNING:
-    Running this script will drop the entire 'DataWarehouseAnalytics' database if it exists. 
-    All data in the database will be permanently deleted. Proceed with caution 
-    and ensure you have proper backups before running this script.
-*/
-
+-- Optional standalone import of prebuilt Gold files in SQLCMD mode.
+-- Set ExtractRoot to the directory holding the three exports, including the trailing separator.
+:On Error exit
 USE master;
 GO
-
--- Drop and recreate the 'DataWarehouseAnalytics' database
-IF EXISTS (SELECT 1 FROM sys.databases WHERE name = 'DataWarehouseAnalytics')
-BEGIN
-    ALTER DATABASE DataWarehouseAnalytics SET SINGLE_USER WITH ROLLBACK IMMEDIATE;
-    DROP DATABASE DataWarehouseAnalytics;
-END;
+IF DB_ID(N'DataWarehouseAnalytics') IS NOT NULL
+    THROW 51000, 'Choose a fresh instance. No database has been dropped.', 1;
 GO
-
--- Create the 'DataWarehouseAnalytics' database
 CREATE DATABASE DataWarehouseAnalytics;
 GO
 
@@ -60,7 +42,7 @@ CREATE TABLE gold.dim_products(
 	maintenance nvarchar(50) ,
 	cost int,
 	product_line nvarchar(50),
-	start_date date 
+	start_date date
 );
 GO
 
@@ -73,27 +55,21 @@ CREATE TABLE gold.fact_sales(
 	due_date date,
 	sales_amount int,
 	quantity tinyint,
-	price int 
+	price int
 );
-GO
-
-TRUNCATE TABLE gold.dim_customers;
 GO
 
 BULK INSERT gold.dim_customers
-FROM 'D:\SQL\sql-data-analytics-project\datasets\csv-files\gold.dim_customers.csv'
+FROM '$(ExtractRoot)gold.dim_customers.csv'
 WITH (
 	FIRSTROW = 2,
 	FIELDTERMINATOR = ',',
 	TABLOCK
 );
-GO
-
-TRUNCATE TABLE gold.dim_products;
 GO
 
 BULK INSERT gold.dim_products
-FROM 'D:\SQL\sql-data-analytics-project\datasets\csv-files\gold.dim_products.csv'
+FROM '$(ExtractRoot)gold.dim_products.csv'
 WITH (
 	FIRSTROW = 2,
 	FIELDTERMINATOR = ',',
@@ -101,11 +77,8 @@ WITH (
 );
 GO
 
-TRUNCATE TABLE gold.fact_sales;
-GO
-
 BULK INSERT gold.fact_sales
-FROM 'D:\SQL\sql-data-analytics-project\datasets\csv-files\gold.fact_sales.csv'
+FROM '$(ExtractRoot)gold.fact_sales.csv'
 WITH (
 	FIRSTROW = 2,
 	FIELDTERMINATOR = ',',

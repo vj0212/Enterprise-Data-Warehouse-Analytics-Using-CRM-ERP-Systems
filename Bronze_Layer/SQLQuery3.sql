@@ -1,5 +1,6 @@
-EXEC bronze.load_bronze 
-
--- During ETL :
--- Add print statements to track execution, debug issues, and understand it's flow.
-
+-- SQLCMD mode. Use only a trusted, server-readable folder.
+:On Error exit
+USE DataWarehouse;
+GO
+EXEC bronze.load_bronze @source_root = N'$(DataRoot)';
+GO

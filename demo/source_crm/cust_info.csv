@@ -1,0 +1,5 @@
+cst_id,cst_key,cst_firstname,cst_lastname,cst_marital_status,cst_gndr,cst_create_date
+1,C01,Old,Record,M,F,2020-01-01
+1,C01,Sample,One,S,F,2021-01-01
+2,C02,Sample,Two,M,M,2021-03-02
+3,C03,Sample,Three,S,F,2021-04-12

@@ -1,4 +1,4 @@
-CREATE VIEW gold.Customers_Report AS 
+CREATE OR ALTER VIEW gold.Customers_Report AS
 
 WITH Customers_Details AS (
 SELECT
@@ -10,8 +10,11 @@ SELECT
 	Customers_Dimension.Customer_Key,
 	Customers_Dimension.Customer_Number,
 	CONCAT(Customers_Dimension.First_Name, ' ',Customers_Dimension.Last_Name) AS Customer_Name,
-	DATEDIFF(year,Customers_Dimension.Birth_Date, GETDATE()) AS Customer_Age
-	
+	DATEDIFF(year, Customers_Dimension.Birth_Date, GETDATE())
+        - CASE WHEN DATEADD(year, DATEDIFF(year, Customers_Dimension.Birth_Date, GETDATE()),
+                            Customers_Dimension.Birth_Date) > CAST(GETDATE() AS date)
+               THEN 1 ELSE 0 END AS Customer_Age
+
 FROM gold.fact_sales AS Fact
 LEFT JOIN gold.dim_customers AS Customers_Dimension
 ON Customers_Dimension.Customer_Key = Fact.Customer_Key
@@ -42,7 +45,7 @@ SELECT
 	Customer_Name,
 	Customer_Age,
 	CASE WHEN Customer_Age BETWEEN 10 AND 40 THEN 'Young Age'
-	     WHEN Customer_Age BETWEEN 40 AND 60 THEN 'Mid Age'
+	     WHEN Customer_Age BETWEEN 41 AND 60 THEN 'Mid Age'
 		 WHEN Customer_Age > 60 THEN 'Old Age'
 	END AS Age_Group,
 	CASE WHEN Lifespan_As_Customers_In_Months >= 12 AND Total_Sales > 5000 THEN 'VIP'
@@ -53,18 +56,20 @@ SELECT
 	Total_Sales,
 
 	CASE WHEN Total_Sales = 0 THEN 0
-	     ELSE Total_Sales / Total_Orders
+	     ELSE Total_Sales / NULLIF(Total_Orders, 0)
 	END AS Avg_Order_Value,
 
 	Total_Quantity,
 	Total_Products,
 	Last_Order_Date,
 
-	CASE WHEN Lifespan_As_Customers_In_Months = 0 THEN Total_Sales
-	     ELSE Total_Sales / Lifespan_As_Customers_In_Months
-	END AS Avg_Monthly_Expenditure,
+	-- Include the first and last calendar months, even for a single purchase.
+    Total_Sales / (Lifespan_As_Customers_In_Months + 1) AS Avg_Monthly_Expenditure,
 
-	DATEDIFF(year,Last_Order_Date,GETDATE()) AS Years_Since_Last_Order,
+	DATEDIFF(year, Last_Order_Date, GETDATE())
+        - CASE WHEN DATEADD(year, DATEDIFF(year, Last_Order_Date, GETDATE()), Last_Order_Date)
+                    > CAST(GETDATE() AS date) THEN 1 ELSE 0 END AS Years_Since_Last_Order,
 	Lifespan_As_Customers_In_Months
 
-FROM Customers_Details_Aggregation
+FROM Customers_Details_Aggregation;
+GO

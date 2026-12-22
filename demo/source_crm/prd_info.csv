@@ -1,0 +1,4 @@
+prd_id,prd_key,prd_nm,prd_cost,prd_line,prd_start_dt,prd_end_dt
+10,AB-01-P1,Item A,9.00,M,2020-01-01,
+11,AB-01-P1,Item A,10.00,M,2021-01-01,
+12,AB-01-P2,Item B,5.00,R,2021-01-01,
