@@ -29,8 +29,8 @@ Use Windows PowerShell with SQL Server Express LocalDB 2019 or later and the ODB
 
 ```powershell
 sqllocaldb create ProjectDemo -s
-$source = (Resolve-Path .\demo).Path
-sqlcmd -S "(localdb)\ProjectDemo" -E -b -i demo.sql -v "DataRoot=$source"
+$env:DataRoot = (Resolve-Path .\demo).Path
+sqlcmd -S "(localdb)\ProjectDemo" -E -b -i demo.sql
 ```
 
 [demo.sql](demo.sql) creates `DataWarehouse`, loads the [six files](demo/), builds the views and runs [assertions](demo/check.sql). It stops if the database already exists. Look for `Warehouse example passed.` To repeat just the checks on the same instance, use `sqlcmd -S "(localdb)\ProjectDemo" -E -b -i demo/check.sql`.
@@ -70,7 +70,7 @@ The [customer dashboard](PowerBI/Customer_Segmentation_and_Trends.png) and [prod
 Use a separate, empty instance. Match the [demo layouts](demo/) including column order, UTF-8 encoding, a header and LF line endings. SQL Server needs read access to the files. Use trusted paths only. Keep private exports outside version control.
 
 1. Run [setup.sql](setup.sql) once using `sqlcmd -b` from the repository root.
-2. Run [Bronze_Layer/SQLQuery3.sql](Bronze_Layer/SQLQuery3.sql) against that instance with `-v "DataRoot=$source"` set to the absolute folder containing `source_crm` and `source_erp`.
+2. Run [Bronze_Layer/SQLQuery3.sql](Bronze_Layer/SQLQuery3.sql) against that instance with the environment variable `$env:DataRoot` set to the absolute folder containing `source_crm` and `source_erp`.
 3. Execute `EXEC silver.load_silver` in `DataWarehouse`. Both loaders replace their own layer in full, each in a separate transaction.
 4. Run [verify.sql](verify.sql) with `sqlcmd -b`. It checks join cardinality, missing facts and keys, order ownership and agreement between customer and fact sales. Inspect `gold.sales_kpis` before connecting Power BI.
 
